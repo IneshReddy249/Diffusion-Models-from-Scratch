@@ -6,19 +6,12 @@ from einops import rearrange
 import numpy as np
 import random
 import math
-
-def sinusoidalEmbeddings(time_steps, embed_dim):
-    position = torch.arange(time_steps).unsqueeze(1).float()
-    div = torch.exp(torch.arange(0, embed_dim, 2).float() * -(math.log(10000.0) / embed_dim))
-    embeddings = torch.zeros(time_steps, embed_dim)
-    embeddings[:, 0::2] = torch.sin(position * div)
-    embeddings[:, 1::2] = torch.cos(position * div)
-    return embeddings
+from models.utils import sinusoidal_embeddings
 
 class ddpm_simple(nn.Module):
     def __init__(self, time_steps, embed_dim):
         super().__init__()
-        self.embeddings = sinusoidalEmbeddings(time_steps, embed_dim).requires_grad_(False)
+        self.embeddings = sinusoidal_embeddings(time_steps, embed_dim).requires_grad_(False)
         self.relu = nn.ReLU(inplace=True)
         self.l1 = nn.Linear(784, 512)
         self.l2 = nn.Linear(512, 256)
