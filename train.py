@@ -13,9 +13,38 @@ from timm.utils import ModelEmaV3
 import numpy as np
 import random
 import math
+import os
 import pdb
 from tqdm import tqdm
-from typing import List
+from typing import List, Iterable
+
+
+def load_checkpoint(checkpoint_path: str, required_keys: Iterable[str]) -> dict:
+    """Load a checkpoint, raising clear errors instead of cryptic ones.
+
+    Validates that the path was provided, that the file exists, that it
+    deserializes to a dict, and that every expected key is present. This
+    avoids silent/cryptic failures such as ``torch.load(None)`` or a
+    ``KeyError`` deep inside the training loop.
+    """
+    if checkpoint_path is None:
+        raise ValueError("checkpoint_path must be provided, but got None")
+    if not os.path.isfile(checkpoint_path):
+        raise FileNotFoundError(f"No checkpoint file found at '{checkpoint_path}'")
+    checkpoint = torch.load(checkpoint_path)
+    if not isinstance(checkpoint, dict):
+        raise TypeError(
+            f"Expected checkpoint at '{checkpoint_path}' to be a dict, "
+            f"got {type(checkpoint).__name__}"
+        )
+    missing = [key for key in required_keys if key not in checkpoint]
+    if missing:
+        raise KeyError(
+            f"Checkpoint '{checkpoint_path}' is missing required keys: {missing}. "
+            f"Found keys: {list(checkpoint.keys())}"
+        )
+    return checkpoint
+
 
 def train(batch_size: int=64,
           num_time_steps: int=1000,
@@ -35,7 +64,7 @@ def train(batch_size: int=64,
     optimizer = optim.Adam(model.parameters(), lr=lr)
     ema = ModelEmaV3(model, decay=ema_decay)
     if checkpoint_path is not None:
-        checkpoint = torch.load(checkpoint_path)
+        checkpoint = load_checkpoint(checkpoint_path, ('weights', 'ema', 'optimizer'))
         model.load_state_dict(checkpoint['weights'])
         ema.load_state_dict(checkpoint['ema'])
         optimizer.load_state_dict(checkpoint['optimizer'])
@@ -64,12 +93,14 @@ def train(batch_size: int=64,
         'optimizer': optimizer.state_dict(),
         'ema': ema.state_dict()
     }
-    torch.save(checkpoint, 'checkpoints/ddpm_checkpoint2')
+    save_path = 'checkpoints/ddpm_checkpoint2'
+    os.makedirs(os.path.dirname(save_path), exist_ok=True)
+    torch.save(checkpoint, save_path)
 
 def inference(checkpoint_path: str=None,
               num_time_steps: int=1000,
               ema_decay: float=0.9999, ):
-    checkpoint = torch.load(checkpoint_path)
+    checkpoint = load_checkpoint(checkpoint_path, ('weights', 'ema'))
     model = UNET().cuda()
     model.load_state_dict(checkpoint['weights'])
     ema = ModelEmaV3(model, decay=ema_decay)
